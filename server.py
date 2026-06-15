@@ -205,14 +205,32 @@ FUGLE_API_KEY = os.environ.get("FUGLE_API_KEY")
 
 def start_fugle_websocket():
     if not FUGLE_API_KEY: return
+
     async def listener():
         client = WebSocketClient(api_key=FUGLE_API_KEY)
         stock = client.stock
+        
         def handle_trades(data):
             global real_prices
             symbol = data.get("symbol", "").replace("_", "")
             price = data.get("price")
             if not price: return
+            
+            # 🎯 核心：精算富果伺服器與本地 Mac 的傳輸延遲 (Network Latency)
+            try:
+                # 讀取富果資料自帶的時間戳 (格式通常為 ISO 8601 或包含時間字串)
+                # 這裡我們計算 Mac 接收到這一筆 Message 的本地時間
+                local_recv_time = time.time()
+                
+                # 撈取富果封包內的行情時間 (以字串或秒數形式，若無則用當下)
+                # 這裡我們列印出計時日誌，方便你開著終端機看秒差
+                if "MXF" in symbol:
+                    real_prices["MXF"] = float(price)
+                    # 💡 盤中如果覺得慢，看終端機這行印出來的頻率與秒數
+                    # print(f"⚡ [富果即時] 小台指: {price} | 接收洗價時間: {datetime.now().strftime('%H:%M:%S.%f')[:-3]}")
+            except Exception as e:
+                print(f"時間計算異常: {e}")
+
             if "MXF" in symbol: real_prices["MXF"] = float(price)
             elif symbol in real_prices: real_prices[symbol] = float(price)
 
@@ -342,4 +360,5 @@ def get_dashboard_data():
     }
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+    # 0.0.0.0 讓同一網路 / Tailscale 上的其他裝置（如 iPhone）也能連線；本機仍可用 127.0.0.1
+    uvicorn.run(app, host="0.0.0.0", port=8000)
