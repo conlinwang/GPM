@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>全球宏觀多資產淨值監控中心</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f5f7fa; color: #333; padding: 30px; }
+        .container { max-width: 950px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        
+        .tabs { display: flex; border-bottom: 2px solid #edf2f7; margin-bottom: 25px; }
+        .tab-btn { padding: 12px 20px; border: none; background: none; font-size: 15px; font-weight: bold; color: #718096; cursor: pointer; transition: all 0.2s; }
+        .tab-btn:hover { color: #2d3748; }
+        .tab-btn.active { color: #3182ce; border-bottom: 3px solid #3182ce; margin-bottom: -2px; }
+        
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        
+        .section-title { font-size: 14px; color: #718096; text-transform: uppercase; margin-top: 25px; margin-bottom: 15px; font-weight: bold; letter-spacing: 0.5px; }
+        .metric { display: flex; justify-content: space-between; padding: 14px 0; border-bottom: 1px solid #edf2f7; font-size: 16px; }
+        .main-metric { font-size: 18px; font-weight: 600; }
+        .metric-value { font-weight: bold; }
+        
+        .position-table { width: 100%; border-collapse: collapse; margin-top: 5px; }
+        .position-table th { color: #718096; font-size: 13px; padding: 10px; border-bottom: 2px solid #edf2f7; }
+        .position-table td { padding: 12px 10px; border-bottom: 1px solid #f0f4f8; font-size: 14px; line-height: 1.5; }
+        
+        .text-right { text-align: right; }
+        .text-left { text-align: left; }
+        
+        .success { color: #38a169; font-weight: bold; }
+        .danger { color: #e53e3e; font-weight: bold; }
+        
+        .weight-badge { font-size: 11px; background: #e2e8f0; padding: 2px 6px; border-radius: 4px; color: #4a5568; margin-top: 4px; display: inline-block; }
+        .exposure-badge { font-size: 11px; background: #ebf8ff; padding: 2px 6px; border-radius: 4px; color: #2b6cb0; margin-top: 4px; display: inline-block; font-weight: bold; }
+        .warning-banner { display: none; background: #fff5f5; color: #c53030; padding: 15px; border-radius: 6px; margin-top: 20px; font-weight: bold; text-align: center; border: 1px solid #fed7d7; }
+        
+        .chart-container { margin-top: 30px; padding: 20px; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; position: relative; }
+        
+        /* 🎯 週期切換按鈕樣式 */
+        .period-selector { display: flex; gap: 6px; margin-bottom: 15px; justify-content: flex-end; }
+        .period-btn { background: #e2e8f0; color: #4a5568; border: none; padding: 5px 12px; font-size: 12px; font-weight: bold; border-radius: 4px; cursor: pointer; transition: all 0.2s; }
+        .period-btn:hover { background: #cbd5e0; }
+        .period-btn.active { background: #3182ce; color: white; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="tabs">
+        <button class="tab-btn active" onclick="switchTab('global-tab', this)">🌐 全球全景資產整合</button>
+        <button class="tab-btn" onclick="switchTab('futures-tab', this)">📊 期貨資產動態風控</button>
+        <button class="tab-btn" onclick="switchTab('stocks-tab', this)">📈 台股現貨曝險資產</button>
+        <button class="tab-btn" onclick="switchTab('us-stocks-tab', this)">🇺🇸 美股現貨曝險資產</button>
+    </div>
+
+    <div id="global-tab" class="tab-content active">
+        <div class="section-title">全球跨市場統合看板 (新台幣計價)</div>
+        <div class="metric main-metric" style="background: #f7fafc; padding: 16px 12px; border-radius: 8px; border-left: 5px solid #4a5568;">
+            <span>跨市場動態總權益數 (全球總身價)：</span><span id="g_total_equity" style="color:#2d3748; font-size:22px;">--</span>
+        </div>
+        <div class="metric" style="margin-top: 10px;"><span>全球未實現總損益：</span><span id="g_total_pnl" class="metric-value">--</span></div>
+        <div class="metric"><span>全球實質總曝險面（名目總合）：</span><span id="g_total_exposure" class="metric-value" style="color:#2b6cb0;">--</span></div>
+        
+        <div class="section-title">分流市場摘要</div>
+        <table class="position-table">
+            <thead>
+                <tr>
+                    <th class="text-left">市場類別</th>
+                    <th class="text-right">目前淨資產價值 (TWD)</th>
+                    <th class="text-right">資產佔比權重</th>
+                    <th class="text-right">目前浮動損益 (TWD)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td class="text-left"><strong>📊 期貨保證金戶</strong></td>
+                    <td class="text-right" id="g_f_equity" style="font-weight:bold;">--</td>
+                    <td class="text-right"><span class="weight-badge" id="g_f_weight">--</span></td>
+                    <td class="text-right" id="g_f_pnl">--</td>
+                </tr>
+                <tr>
+                    <td class="text-left"><strong>📈 台股現貨部位</strong></td>
+                    <td class="text-right" id="g_tw_equity" style="font-weight:bold;">--</td>
+                    <td class="text-right"><span class="weight-badge" id="g_tw_weight">--</span></td>
+                    <td class="text-right" id="g_tw_pnl">--</td>
+                </tr>
+                <tr>
+                    <td class="text-left"><strong>🇺🇸 美股現貨部位</strong></td>
+                    <td class="text-right" id="g_us_equity" style="font-weight:bold;">--</td>
+                    <td class="text-right"><span class="weight-badge" id="g_us_weight">--</span></td>
+                    <td class="text-right" id="g_us_pnl">--</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="chart-container">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <div class="section-title" style="margin-top:0;">📈 全球總權益增長歷史曲線</div>
+                <div class="period-selector">
+                    <button class="period-btn active" onclick="changePeriod('global', 'all', this)">全部</button>
+                    <button class="period-btn" onclick="changePeriod('global', 'week', this)">週</button>
+                    <button class="period-btn" onclick="changePeriod('global', 'month', this)">月</button>
+                    <button class="period-btn" onclick="changePeriod('global', '6m', this)">半年</button>
+                    <button class="period-btn" onclick="changePeriod('global', '1y', this)">一年</button>
+                    <button class="period-btn" onclick="changePeriod('global', '2y', this)">2年</button>
+                </div>
+            </div>
+            <canvas id="globalChart" height="90"></canvas>
+        </div>
+    </div>
+
+    <div id="futures-tab" class="tab-content">
+        <div class="section-title">期貨風控總覽</div>
+        <div class="metric main-metric"><span>即時維持率：</span><span id="margin_ratio" class="metric-value">--</span></div>
+        <div class="metric"><span>即時權益數：</span><span id="current_equity" class="metric-value">--</span></div>
+        <div class="metric"><span>未實現總損益：</span><span id="unrealized_pnl" class="metric-value">--</span></div>
+        <div class="metric"><span>總資金效率 (ROE)：</span><span id="capital_efficiency" class="metric-value">--</span></div>
+
+        <div class="section-title">即時部位報價明細</div>
+        <table class="position-table">
+            <thead>
+                <tr>
+                    <th class="text-left">商品名稱</th>
+                    <th class="text-right">口數</th>
+                    <th class="text-right">購買均價</th>
+                    <th class="text-right">富果即時價</th>
+                    <th class="text-right">該檔損益</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td class="text-left"><strong>小台06</strong></td>
+                    <td class="text-right" id="f_lots_mxf">--</td>
+                    <td class="text-right" id="f_entry_mxf">--</td>
+                    <td class="text-right" id="f_price_mxf">--</td>
+                    <td class="text-right" id="f_pnl_mxf">--</td>
+                </tr>
+                <tr>
+                    <td class="text-left"><strong>小台積電期06</strong></td>
+                    <td class="text-right" id="f_lots_2330">--</td>
+                    <td class="text-right" id="f_entry_2330">--</td>
+                    <td class="text-right" id="f_price_2330">--</td>
+                    <td class="text-right" id="f_pnl_2330">--</td>
+                </tr>
+            </tbody>
+        </table>
+        <div id="danger_zone" class="warning-banner">⚠️ 警告：維持率已低於預警線，請注意倉位安全！</div>
+
+        <div class="chart-container">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <div class="section-title" style="margin-top:0;">📊 期貨帳戶權益變化趨勢</div>
+                <div class="period-selector">
+                    <button class="period-btn active" onclick="changePeriod('futures', 'all', this)">全部</button>
+                    <button class="period-btn" onclick="changePeriod('futures', 'week', this)">週</button>
+                    <button class="period-btn" onclick="changePeriod('futures', 'month', this)">月</button>
+                    <button class="period-btn" onclick="changePeriod('futures', '6m', this)">半年</button>
+                    <button class="period-btn" onclick="changePeriod('futures', '1y', this)">一年</button>
+                    <button class="period-btn" onclick="changePeriod('futures', '2y', this)">2年</button>
+                </div>
+            </div>
+            <canvas id="futuresChart" height="90"></canvas>
+        </div>
+    </div>
+
+    <div id="stocks-tab" class="tab-content">
+        <div class="section-title">現貨資產總覽</div>
+        <div class="metric main-metric" style="background: #ebf8ff; padding: 14px 10px; border-radius: 6px; border-bottom: none; color: #2b6cb0;">
+            <span>實質總曝險 (含槓桿加總)：</span><span id="s_total_leverage_exposure" class="metric-value">--</span>
+        </div>
+        <div class="metric" style="margin-top: 10px;"><span>現貨總市值：</span><span id="s_total_market" class="metric-value">--</span></div>
+        <div class="metric"><span>現貨總投入成本：</span><span id="s_total_cost" class="metric-value">--</span></div>
+        <div class="metric"><span>現貨未實現損益：</span><span id="s_total_pnl" class="metric-value">--</span></div>
+        <div class="metric"><span>現貨綜合投資報酬率：</span><span id="s_total_roe" class="metric-value">--</span></div>
+
+        <div class="section-title">即時持股與曝險洗價</div>
+        <table class="position-table">
+            <thead>
+                <tr>
+                    <th class="text-left">商品名稱</th>
+                    <th class="text-right">總股數</th>
+                    <th class="text-right">加權平均成本</th>
+                    <th class="text-right">富果即時價</th>
+                    <th class="text-right">當前總市值 / 權重</th>
+                    <th class="text-right">實質曝險 / 佔比</th>
+                    <th class="text-right">未實現損益</th>
+                </tr>
+            </thead>
+            <tbody id="stock-details-body"></tbody>
+        </table>
+
+        <div class="chart-container">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <div class="section-title" style="margin-top:0;">📊 台股部位市值變化趨勢</div>
+                <div class="period-selector">
+                    <button class="period-btn active" onclick="changePeriod('tw', 'all', this)">全部</button>
+                    <button class="period-btn" onclick="changePeriod('tw', 'week', this)">週</button>
+                    <button class="period-btn" onclick="changePeriod('tw', 'month', this)">月</button>
+                    <button class="period-btn" onclick="changePeriod('tw', '6m', this)">半年</button>
+                    <button class="period-btn" onclick="changePeriod('tw', '1y', this)">一年</button>
+                    <button class="period-btn" onclick="changePeriod('tw', '2y', this)">2年</button>
+                </div>
+            </div>
+            <canvas id="twStocksChart" height="90"></canvas>
+        </div>
+    </div>
+
+    <div id="us-stocks-tab" class="tab-content">
+        <div class="section-title">美股資產總覽 (參考匯率：<span id="us_rate_text">--</span>)</div>
+        <div class="metric main-metric" style="background: #f6fedb; padding: 14px 10px; border-radius: 6px; border-bottom: none; color: #5b7a0c;">
+            <span>美股總市值：</span>
+            <span class="metric-value" style="text-align: right;"><span id="us_total_market_usd">--</span><br><small id="us_total_market_twd" style="font-size:12px; color:#718096; font-weight:normal;"></small></span>
+        </div>
+        <div class="metric" style="margin-top:10px;"><span>美股總投入成本：</span><span id="us_total_cost" class="metric-value">--</span></div>
+        <div class="metric"><span>美股未實現損益：</span><span id="us_total_pnl" class="metric-value">--</span></div>
+        <div class="metric"><span>美股綜合投資報酬率：</span><span id="us_total_roe" class="metric-value">--</span></div>
+
+        <div class="section-title">美股持股動態洗價</div>
+        <table class="position-table">
+            <thead>
+                <tr>
+                    <th class="text-left">代號</th>
+                    <th class="text-right">總股數</th>
+                    <th class="text-right">加權平均成本 (USD)</th>
+                    <th class="text-right">即時現價 (USD)</th>
+                    <th class="text-right">目前持股市值 (USD / 換算TWD)</th>
+                    <th class="text-right">未實現總損益 (USD / 報酬率)</th>
+                </tr>
+            </thead>
+            <tbody id="us-stock-details-body"></tbody>
+        </table>
+
+        <div class="chart-container">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <div class="section-title" style="margin-top:0;">📊 美股部位市值變化趨勢 (TWD計價)</div>
+                <div class="period-selector">
+                    <button class="period-btn active" onclick="changePeriod('us', 'all', this)">全部</button>
+                    <button class="period-btn" onclick="changePeriod('us', 'week', this)">週</button>
+                    <button class="period-btn" onclick="changePeriod('us', 'month', this)">月</button>
+                    <button class="period-btn" onclick="changePeriod('us', '6m', this)">半年</button>
+                    <button class="period-btn" onclick="changePeriod('us', '1y', this)">一年</button>
+                    <button class="period-btn" onclick="changePeriod('us', '2y', this)">2年</button>
+                </div>
+            </div>
+            <canvas id="usStocksChart" height="90"></canvas>
+        </div>
+    </div>
+</div>
+
+<script>
+    let charts = { global: null, futures: null, tw: null, us: null };
+    let rawHistoryLedger = []; // 全域變數，用來保存後端倒過來的原始不刪減歷史大數據
+    let currentPeriods = { global: 'all', futures: 'all', tw: 'all', us: 'all' };
+
+    // 💡 核心：長線時間序列動態過濾降維引擎
+    function filterLedgerData(ledger, periodType) {
+        if (!ledger || ledger.length === 0) return [];
+        
+        // 取得當前洗價最新時間點基準
+        const latestEntry = ledger[ledger.length - 1];
+        const latestDate = new Date(latestEntry.date);
+        
+        let filtered = [...ledger];
+        
+        // Step 1: 先過濾出符合時間跨度範圍（半年、一年、兩年）內的資料
+        if (periodType === '6m') {
+            const cutoff = new Date(latestDate); cutoff.setMonth(cutoff.getMonth() - 6);
+            filtered = ledger.filter(item => new Date(item.date) >= cutoff);
+        } else if (periodType === '1y') {
+            const cutoff = new Date(latestDate); cutoff.setFullYear(cutoff.getFullYear() - 1);
+            filtered = ledger.filter(item => new Date(item.date) >= cutoff);
+        } else if (periodType === '2y') {
+            const cutoff = new Date(latestDate); cutoff.setFullYear(cutoff.getFullYear() - 2);
+            filtered = ledger.filter(item => new Date(item.date) >= cutoff);
+        }
+
+        // Step 2: 進行高難度統計粒度抽樣（以防點太多擠在一起）
+        if (periodType === 'week') {
+            // 每週抽樣：保留每週的最後一筆資料（例如週五收盤）
+            const seenWeeks = new Set();
+            const weekFiltered = [];
+            for (let i = filtered.length - 1; i >= 0; i--) {
+                const d = new Date(filtered[i].date);
+                // 取得年度第幾週標記
+                const weekKey = `${d.getFullYear()}-W${getWeekNumber(d)}`;
+                if (!seenWeeks.has(weekKey)) {
+                    seenWeeks.add(weekKey);
+                    weekFiltered.unshift(filtered[i]);
+                }
+            }
+            return weekFiltered;
+        } 
+        else if (periodType === 'month' || periodType === '6m' || periodType === '1y' || periodType === '2y') {
+            // 月底抽樣：保留每個月的最後一筆收盤資料
+            const seenMonths = new Set();
+            const monthFiltered = [];
+            for (let i = filtered.length - 1; i >= 0; i--) {
+                const d = new Date(filtered[i].date);
+                const monthKey = `${d.getFullYear()}-${d.getMonth() + 1}`;
+                if (!seenMonths.has(monthKey)) {
+                    seenMonths.add(monthKey);
+                    monthFiltered.unshift(filtered[i]);
+                }
+            }
+            // 補上最後最新即時洗價點
+            if(monthFiltered.length > 0 && monthFiltered[monthFiltered.length - 1].date !== latestEntry.date){
+                monthFiltered.push(latestEntry);
+            }
+            return monthFiltered;
+        }
+
+        return filtered; // 'all' 模式返回原始完整每日與每週明細
+    }
+
+    // 輔助函式：取得 ISO 週數
+    function getWeekNumber(d) {
+        d = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+        d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+        const startOfYear = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+        return Math.ceil((((d - startOfYear) / 86400000) + 1) / 7);
+    }
+
+    // 週期切換控制按鈕點擊事件
+    function changePeriod(chartKey, periodType, btnElement) {
+        // 切換按鈕亮燈狀態
+        const container = btnElement.parentElement;
+        container.querySelectorAll('.period-btn').forEach(btn => btn.classList.remove('active'));
+        btnElement.classList.add('active');
+        
+        currentPeriods[chartKey] = periodType;
+        refreshChartsOnly(); // 即時重繪圖表
+    }
+
+    function renderHistoryChart(chartKey, canvasId, dates, dataPoints, borderColor, labelName) {
+        const ctx = document.getElementById(canvasId).getContext('2d');
+        if (charts[chartKey]) {
+            charts[chartKey].data.labels = dates;
+            charts[chartKey].data.datasets[0].data = dataPoints;
+            charts[chartKey].update('none'); 
+        } else {
+            charts[chartKey] = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: dates,
+                    datasets: [{
+                        label: labelName,
+                        data: dataPoints,
+                        borderColor: borderColor,
+                        backgroundColor: borderColor + '12', 
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.15,
+                        pointRadius: dates.length > 35 ? 2 : 4, // 資料點過密時自動縮小圓點，保持極簡
+                        pointBackgroundColor: borderColor
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    scales: {
+                        x: { title: { display: true, text: '時間軸' }, grid: { display: false } },
+                        y: { title: { display: true, text: '淨值 (TWD)' }, ticks: { callback: value => '$' + value.toLocaleString() } }
+                    }
+                }
+            });
+        }
+    }
+
+    // 僅獨立重置圖表（不干擾即時洗價數字）
+    function refreshChartsOnly() {
+        if (rawHistoryLedger.length === 0) return;
+
+        // 1. 全球總權益增長歷史
+        const gData = filterLedgerData(rawHistoryLedger, currentPeriods['global']);
+        renderHistoryChart('global', 'globalChart', gData.map(i => i.date.substring(2)), gData.map(i => i.global_equity), '#2d3748', '全球戰略總身價 (TWD)');
+        
+        // 2. 期貨帳戶增長歷史
+        const fData = filterLedgerData(rawHistoryLedger, currentPeriods['futures']);
+        renderHistoryChart('futures', 'futuresChart', fData.map(i => i.date.substring(2)), fData.map(i => i.futures_equity), '#3182ce', '期貨帳戶總權益 (TWD)');
+        
+        // 3. 台股部位增長歷史
+        const twData = filterLedgerData(rawHistoryLedger, currentPeriods['tw']);
+        renderHistoryChart('tw', 'twStocksChart', twData.map(i => i.date.substring(2)), twData.map(i => i.tw_market), '#38a169', '台股部位總市值 (TWD)');
+        
+        // 4. 美股部位增長歷史
+        const usData = filterLedgerData(rawHistoryLedger, currentPeriods['us']);
+        renderHistoryChart('us', 'usStocksChart', usData.map(i => i.date.substring(2)), usData.map(i => i.us_market), '#805ad5', '美股部位總市值 (TWD)');
+    }
+
+    async function updateDashboard() {
+        try {
+            const response = await fetch('/api/dashboard');
+            const data = await response.json();
+            
+            // 保存原始歷史紀錄
+            rawHistoryLedger = data.history_ledger || [];
+            
+            // --- 🌐 全球整合面板渲染 ---
+            const g = data.global_summary;
+            document.getElementById('g_total_equity').innerText = 'TWD $' + g.total_equity_twd.toLocaleString();
+            document.getElementById('g_total_exposure').innerText = 'TWD $' + g.total_exposure_twd.toLocaleString();
+            
+            const gPnlEl = document.getElementById('g_total_pnl');
+            gPnlEl.innerText = (g.total_pnl_twd >= 0 ? '+' : '') + 'TWD $' + g.total_pnl_twd.toLocaleString();
+            gPnlEl.className = g.total_pnl_twd >= 0 ? 'metric-value success' : 'metric-value danger';
+            
+            document.getElementById('g_f_equity').innerText = '$' + g.futures_equity_twd.toLocaleString();
+            document.getElementById('g_tw_equity').innerText = '$' + g.tw_market_twd.toLocaleString();
+            document.getElementById('g_us_equity').innerText = '$' + Math.round(g.us_market_twd).toLocaleString();
+            
+            const fWeight = ((g.futures_equity_twd / g.total_equity_twd) * 100).toFixed(1);
+            const twWeight = ((g.tw_market_twd / g.total_equity_twd) * 100).toFixed(1);
+            const usWeight = ((g.us_market_twd / g.total_equity_twd) * 100).toFixed(1);
+            document.getElementById('g_f_weight').innerText = fWeight + '%';
+            document.getElementById('g_tw_weight').innerText = twWeight + '%';
+            document.getElementById('g_us_weight').innerText = usWeight + '%';
+            
+            const appendPnlText = (el, val) => {
+                el.innerText = (val >= 0 ? '+' : '') + '$' + Math.round(val).toLocaleString();
+                el.className = val >= 0 ? 'success text-right' : 'danger text-right';
+            };
+            appendPnlText(document.getElementById('g_f_pnl'), g.futures_pnl_twd);
+            appendPnlText(document.getElementById('g_tw_pnl'), g.tw_pnl_twd);
+            appendPnlText(document.getElementById('g_us_pnl'), g.us_pnl_twd);
+
+            // --- 📊 期貨風控渲染 ---
+            const f = data.futures;
+            document.getElementById('current_equity').innerText = '$' + f.current_equity.toLocaleString();
+            const totalPnlEl = document.getElementById('unrealized_pnl');
+            totalPnlEl.innerText = (f.unrealized_pnl >= 0 ? '+' : '') + f.unrealized_pnl.toLocaleString();
+            totalPnlEl.className = f.unrealized_pnl >= 0 ? 'metric-value success' : 'metric-value danger';
+            const ratioEl = document.getElementById('margin_ratio');
+            ratioEl.innerText = f.margin_ratio + '%';
+            ratioEl.className = f.margin_ratio < 120 ? 'metric-value danger' : 'metric-value success';
+            document.getElementById('danger_zone').style.display = f.margin_ratio < 120 ? 'block' : 'none';
+            const effEl = document.getElementById('capital_efficiency');
+            effEl.innerText = (f.capital_efficiency >= 0 ? '+' : '') + f.capital_efficiency + '%';
+            effEl.className = f.capital_efficiency >= 0 ? 'metric-value success' : 'metric-value danger';
+            
+            if(f.details['小台06']) {
+                const m = f.details['小台06'];
+                document.getElementById('f_lots_mxf').innerText = m.lots;
+                document.getElementById('f_entry_mxf').innerText = m.entry_price.toLocaleString(undefined, {minimumFractionDigits: 2});
+                document.getElementById('f_price_mxf').innerText = m.current_price.toLocaleString(undefined, {minimumFractionDigits: 1});
+                document.getElementById('f_pnl_mxf').innerText = (m.pnl >= 0 ? '+' : '') + m.pnl.toLocaleString();
+                document.getElementById('f_pnl_mxf').className = m.pnl >= 0 ? 'success text-right' : 'danger text-right';
+            }
+            if(f.details['小台積電期06']) {
+                const m = f.details['小台積電期06'];
+                document.getElementById('f_lots_2330').innerText = m.lots;
+                document.getElementById('f_entry_2330').innerText = m.entry_price.toLocaleString();
+                document.getElementById('f_price_2330').innerText = m.current_price.toLocaleString();
+                document.getElementById('f_pnl_2330').innerText = (m.pnl >= 0 ? '+' : '') + m.pnl.toLocaleString();
+                document.getElementById('f_pnl_2330').className = m.pnl >= 0 ? 'success text-right' : 'danger text-right';
+            }
+
+            // --- 📈 台股現貨渲染 ---
+            const s = data.stocks;
+            document.getElementById('s_total_leverage_exposure').innerText = '$' + s.total_leverage_exposure.toLocaleString();
+            document.getElementById('s_total_market').innerText = '$' + s.total_market_value.toLocaleString();
+            document.getElementById('s_total_cost').innerText = '$' + s.total_cost.toLocaleString();
+            const sPnlEl = document.getElementById('s_total_pnl');
+            sPnlEl.innerText = (s.total_pnl >= 0 ? '+' : '') + s.total_pnl.toLocaleString();
+            sPnlEl.className = s.total_pnl >= 0 ? 'metric-value success' : 'metric-value danger';
+            const sRoeEl = document.getElementById('s_total_roe');
+            sRoeEl.innerText = (s.total_roe >= 0 ? '+' : '') + s.total_roe + '%';
+            sRoeEl.className = s.total_roe >= 0 ? 'metric-value success' : 'metric-value danger';
+
+            const tbody = document.getElementById('stock-details-body');
+            tbody.innerHTML = '';
+            const twOrder = ['2330', '0050', '00662', '00685L', '00631L'];
+            twOrder.forEach(sym => {
+                const detail = s.details[sym];
+                if (!detail) return;
+                const marketWeight = ((detail.market_value / s.total_market_value) * 100).toFixed(1);
+                const exposureWeight = ((detail.leverage_exposure / s.total_leverage_exposure) * 100).toFixed(1);
+                const pnlClass = detail.pnl >= 0 ? 'success text-right' : 'danger text-right';
+                const isLeveraged = sym.includes('L') ? '<span class="weight-badge" style="background:#feebc8;color:#c05621;margin-top:0;">2x槓桿</span>' : '';
+                tbody.innerHTML += `
+                    <tr>
+                        <td class="text-left"><strong>${sym}</strong> <br>${isLeveraged}</td>
+                        <td class="text-right">${detail.total_shares.toLocaleString()}</td>
+                        <td class="text-right">${detail.avg_cost.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
+                        <td class="text-right" style="font-weight: bold;">${detail.current_price.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
+                        <td class="text-right" style="font-weight: bold;">$${detail.market_value.toLocaleString()} <br><span class="weight-badge">資產權重 ${marketWeight}%</span></td>
+                        <td class="text-right" style="color: #1a202c; font-weight: bold;">$${detail.leverage_exposure.toLocaleString()} <br><span class="exposure-badge">曝險佔比 ${exposureWeight}%</span></td>
+                        <td class="${pnlClass}">${detail.pnl >= 0 ? '+' : ''}${detail.pnl.toLocaleString()}<br><small>(${detail.pnl_percent}%)</small></td>
+                    </tr>
+                `;
+            });
+
+            // --- 🇺🇸 美股現貨渲染 ---
+            const us = data.us_stocks;
+            document.getElementById('us_rate_text').innerText = us.rate;
+            document.getElementById('us_total_market_usd').innerText = 'USD $' + us.total_market_usd.toLocaleString(undefined, {minimumFractionDigits: 2});
+            document.getElementById('us_total_market_twd').innerText = '約 TWD $' + Math.round(us.total_market_twd).toLocaleString();
+            document.getElementById('us_total_cost').innerText = 'USD $' + us.total_cost_usd.toLocaleString(undefined, {minimumFractionDigits: 2}) + ' (約 TWD $' + Math.round(us.total_cost_twd).toLocaleString() + ')';
+            const usPnlEl = document.getElementById('us_total_pnl');
+            usPnlEl.innerText = (us.total_pnl_usd >= 0 ? '+' : '') + 'USD $' + us.total_pnl_usd.toLocaleString(undefined, {minimumFractionDigits: 2}) + ' (約 TWD $' + Math.round(us.total_pnl_twd).toLocaleString() + ')';
+            usPnlEl.className = us.total_pnl_usd >= 0 ? 'metric-value success' : 'metric-value danger';
+            const usRoeEl = document.getElementById('us_total_roe');
+            usRoeEl.innerText = (us.total_roe >= 0 ? '+' : '') + us.total_roe + '%';
+            usRoeEl.className = us.total_roe >= 0 ? 'metric-value success' : 'metric-value danger';
+
+            const usTbody = document.getElementById('us-stock-details-body');
+            usTbody.innerHTML = '';
+            const usOrder = ['VOO', 'QQQ', 'MSFT', 'GOOG', 'TSLA', 'TSM', 'NVDA'];
+            usOrder.forEach(sym => {
+                const detail = us.details[sym];
+                if (!detail) return;
+                const usWeight = ((detail.market_value / us.total_market_usd) * 100).toFixed(1);
+                const marketValueTwd = Math.round(detail.market_value * us.rate);
+                const pnlClass = detail.pnl >= 0 ? 'success text-right' : 'danger text-right';
+                usTbody.innerHTML += `
+                    <tr>
+                        <td class="text-left"><strong>${sym}</strong></td>
+                        <td class="text-right">${detail.total_shares.toLocaleString()}</td>
+                        <td class="text-right">$${detail.avg_cost.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
+                        <td class="text-right" style="font-weight: bold;">$${detail.current_price.toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
+                        <td class="text-right" style="font-weight: bold;">
+                            USD $${detail.market_value.toLocaleString(undefined, {minimumFractionDigits: 2})}<br>
+                            <small style="color:#718096; font-weight:normal;">TWD $${marketValueTwd.toLocaleString()}</small><br>
+                            <span class="weight-badge">美股佔比 ${usWeight}%</span>
+                        </td>
+                        <td class="${pnlClass}">
+                            ${detail.pnl >= 0 ? '+' : ''}USD $${detail.pnl.toLocaleString(undefined, {minimumFractionDigits: 2})}<br>
+                            <small>(${detail.pnl_percent}%)</small>
+                        </td>
+                    </tr>
+                `;
+            });
+
+            // 觸發圖表刷新
+            refreshChartsOnly();
+
+        } catch (error) {
+            console.error("後端 API 連線錯誤:", error);
+        }
+    }
+
+    function switchTab(tabId, btn) {
+        document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+        document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+        document.getElementById(tabId).classList.add('active');
+        btn.classList.add('active');
+    }
+
+    setInterval(updateDashboard, 2000); // 調整為2秒，降低長線圖重繪負擔
+    updateDashboard();
+</script>
+</body>
+</html>
